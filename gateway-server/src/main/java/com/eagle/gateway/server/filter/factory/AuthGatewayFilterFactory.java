@@ -101,7 +101,8 @@ public class AuthGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthG
 								.header("X-User-Info", Base64.getEncoder().encodeToString(userInfo.getBytes()))
 								.build())
 						.build();
-
+				//打印请求头中的内容，看看是否存入
+				log.info("X-User-Id: {}", exchange.getRequest().getHeaders().getFirst("X-User-Id"));
 				// 刷新过期时间
 				redisCache.setCacheObject("login:" + token, loginUser, 30, TimeUnit.MINUTES);
 

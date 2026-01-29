@@ -1,8 +1,20 @@
 package com.eagle.gateway.server.filter.factory;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+import com.eagle.gateway.server.util.EncodingUtils;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 
 import com.eagle.gateway.server.enums.ServerErrorCode;
@@ -12,29 +24,37 @@ import com.eagle.gateway.server.prop.SqlInjectProperties;
 
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.PathMatcher;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
+@Slf4j
 public class SqlInspectGatewayFilterFactory
         extends AbstractGatewayFilterFactory<SqlInspectGatewayFilterFactory.Config> {
 
     // 注入配置类（非静态，避免并发问题）
     private final SqlInjectProperties sqlInjectProperties;
 
-    public SqlInspectGatewayFilterFactory(SqlInjectProperties sqlInjectProperties) {
+    private final PathMatcher pathMatcher;
+    public SqlInspectGatewayFilterFactory(SqlInjectProperties sqlInjectProperties, PathMatcher pathMatcher) {
         super(Config.class);
         this.sqlInjectProperties = sqlInjectProperties;
+        this.pathMatcher = pathMatcher;
     }
 
     @Override
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> {
-            ServerHttpRequest request = exchange.getRequest();
+            ServerHttpRequest request = (ServerHttpRequest) exchange.getRequest();
             String clientIp = getClientIp(request); // 获取客户端IP（用于日志）
 
-            String path = request.getPath().value();
+            String path = request.getURI().getPath();
 
             // 检查是否在排除路径中（Ant风格匹配）
-            if (config.getExcludePaths().stream().anyMatch(pattern -> PathMatcher.match(pattern, path))) {
+            if (config.getExcludePaths().stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
                 return chain.filter(exchange); // 跳过检测
             }
             // 1. 检测路径参数
@@ -52,11 +72,18 @@ public class SqlInspectGatewayFilterFactory
 
             // 2. 检测Query参数（解码后）
             if (config.isIncludeQueryParams()) {
-                MultiValueMap<String, String> queryParams = request.getQueryParams();
-                for (List<String> values : queryParams.values()) {
-                    for (String value : values) {
-                        if (isInject(EncodingUtils.fullDecode(value), clientIp, "query-param")) {
-                            throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                // 核心修改：从ServerHttpRequest中正确获取查询参数MultiValueMap
+                UriComponents uriComponents = UriComponentsBuilder.fromUri(request.getURI()).build();
+                MultiValueMap<String, String> queryParams = uriComponents.getQueryParams();
+
+                // 空值保护：无查询参数时直接跳过，避免空指针
+                if (queryParams != null && !queryParams.isEmpty()) {
+                    for (List<String> values : queryParams.values()) {
+                        for (String value : values) {
+                            // 保留你原有检测逻辑，不做任何修改
+                            if (isInject(EncodingUtils.fullDecode(value), clientIp, "query-param")) {
+                                throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                            }
                         }
                     }
                 }

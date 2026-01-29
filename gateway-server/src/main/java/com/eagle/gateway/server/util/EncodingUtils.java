@@ -1,3 +1,10 @@
+package com.eagle.gateway.server.util;
+
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class EncodingUtils {
     // 多次URL解码（处理嵌套编码，如%2527 → %27 → '）
     public static String urlDecode(String content) {

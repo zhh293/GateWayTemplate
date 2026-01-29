@@ -1,3 +1,15 @@
+package com.eagle.gateway.server.util;
+
+import com.eagle.gateway.server.prop.XssProperties;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class XssUtils {
     // 恶意脚本正则（覆盖常见XSS payload）
     private static final Pattern XSS_PATTERN = Pattern.compile(

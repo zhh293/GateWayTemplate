@@ -2,8 +2,12 @@ package com.eagle.gateway.server.prop;
 
 import java.util.regex.Pattern;
 
+import lombok.Data;
+import org.apache.commons.lang.StringUtils;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
+
+import javax.annotation.PostConstruct;
 
 @Component
 @ConfigurationProperties(prefix = "app.sql-inject")

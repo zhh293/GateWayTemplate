@@ -13,14 +13,14 @@ import javax.crypto.NoSuchPaddingException;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import cn.hutool.core.codec.Base64Decoder;
 import cn.hutool.core.codec.Base64Encoder;
 import com.eagle.gateway.server.constant.SysConst;
 import com.eagle.gateway.server.enums.ServerErrorCode;
 import com.eagle.gateway.server.exception.ServerException;
 
 import lombok.extern.slf4j.Slf4j;
-import sun.misc.BASE64Decoder;
-import sun.misc.BASE64Encoder;
+
 
 @SuppressWarnings("restriction")
 @Slf4j
@@ -73,7 +73,9 @@ public class EncryptUtil {
 			Cipher cipher = Cipher.getInstance(CIPHER_MODE);
 			cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key.getBytes(SysConst.ENCODING), ENCRY_ALGORITHM),
 					new IvParameterSpec(IV.getBytes(SysConst.ENCODING)));
-			byte[] textBytes = cipher.doFinal(new Base64Decoder().decodeBuffer(cipherText));
+//			byte[] textBytes = cipher.doFinal(new Base64Decoder().decodeBuffer(cipherText));
+			byte[] decode = Base64Decoder.decode(cipherText);
+			byte[] textBytes = cipher.doFinal(decode);
 			return new String(textBytes, SysConst.ENCODING);
 		} catch (NoSuchAlgorithmException | NoSuchPaddingException | InvalidKeyException
 				| InvalidAlgorithmParameterException | IllegalBlockSizeException | BadPaddingException
