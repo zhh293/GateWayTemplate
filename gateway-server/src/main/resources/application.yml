@@ -1,0 +1,74 @@
+
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 1000
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          max-wait: 1000
+          min-idle: 0
+  application:
+    name: gateway-server
+  profiles:
+    active: dev
+  config:
+    import:
+      - optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+  cloud:
+    loadbalancer:
+      nacos:
+        enabled: true
+    nacos:
+      config:
+        server-addr: localhost:8848
+        file-extension: yml
+        namespace: dev
+        group: GATEWAY_GROUP
+      discovery:
+        server-addr: localhost:8848
+        namespace: dev
+        group: TRIP_GROUP
+
+
+    gateway:
+      default-filters:
+        - Auth
+        - name: SqlInspect # 带参数的全局过滤器，需用name+args格式
+          args:
+            includePathParams: true
+            includeQueryParams: true
+            includeHeaders: false
+            includeBody: true
+            excludePaths: # 全局排除，对所有路由生效，这时候配置/health、/api/public/**才有效
+              - "/api/public/**"
+              - "/health"
+        - LimitRate
+#        - ReplayAttackGatewayFilterFactory
+#        - SignatureValidateGatewayFilterFactory
+      routes:
+        - id: GaoDeMCPTest
+          uri: lb://GaoDeMCPTest
+          predicates:
+            - Path=/api/search/**,/api/trip/**
+          # 移除局部的SqlInspect配置，避免重复执行
+          filters: []
+      discovery:
+        locator:
+          enabled: true
+#          lower-case-service-id: true
+server:
+  port: 9000
+
+app:
+  sql-inject:
+    regex: >
+      (\b(select|insert|update|delete|drop|truncate|alter|exec|union|create|grant|
+      revoke|declare|fetch|load_file|into|from|where|group by|order
+      by|having|join|like|in|exists|between)\b)|
+      (['";\\/\(\)\[\]\{\}])|
+      (--|#|\/\*.*\*\/)
+# 追加到application-dev.yml末尾：开启服务发现/网关/负载均衡的DEBUG日志
