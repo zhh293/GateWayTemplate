@@ -30,6 +30,8 @@ import org.springframework.util.PathMatcher;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import reactor.core.publisher.Mono;
+
 @Component
 @Slf4j
 public class SqlInspectGatewayFilterFactory
@@ -38,7 +40,11 @@ public class SqlInspectGatewayFilterFactory
     // 注入配置类（非静态，避免并发问题）
     private final SqlInjectProperties sqlInjectProperties;
 
+    // 提取ObjectMapper为静态常量，避免每次请求创建实例
+    private static final ObjectMapper objectMapper = new ObjectMapper();
+
     private final PathMatcher pathMatcher;
+
     public SqlInspectGatewayFilterFactory(SqlInjectProperties sqlInjectProperties, PathMatcher pathMatcher) {
         super(Config.class);
         this.sqlInjectProperties = sqlInjectProperties;
@@ -64,7 +70,7 @@ public class SqlInspectGatewayFilterFactory
                 if (pathParams != null) {
                     for (String value : pathParams.values()) {
                         if (isInject(EncodingUtils.fullDecode(value), clientIp, "path-param")) {
-                            throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                            return Mono.error(new ServerException(ServerErrorCode.SQL_INJECT_ERROR));
                         }
                     }
                 }
@@ -82,7 +88,7 @@ public class SqlInspectGatewayFilterFactory
                         for (String value : values) {
                             // 保留你原有检测逻辑，不做任何修改
                             if (isInject(EncodingUtils.fullDecode(value), clientIp, "query-param")) {
-                                throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                                return Mono.error(new ServerException(ServerErrorCode.SQL_INJECT_ERROR));
                             }
                         }
                     }
@@ -97,7 +103,7 @@ public class SqlInspectGatewayFilterFactory
                     if (values != null) {
                         for (String value : values) {
                             if (isInject(EncodingUtils.fullDecode(value), clientIp, "header:" + headerName)) {
-                                throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                                return Mono.error(new ServerException(ServerErrorCode.SQL_INJECT_ERROR));
                             }
                         }
                     }
@@ -112,7 +118,7 @@ public class SqlInspectGatewayFilterFactory
                     List<String> bodyValues = parseBody(bodyData, request.getHeaders().getContentType());
                     for (String value : bodyValues) {
                         if (isInject(EncodingUtils.fullDecode(value), clientIp, "body")) {
-                            throw new ServerException(ServerErrorCode.SQL_INJECT_ERROR);
+                            return Mono.error(new ServerException(ServerErrorCode.SQL_INJECT_ERROR));
                         }
                     }
                 }
@@ -147,7 +153,7 @@ public class SqlInspectGatewayFilterFactory
     private List<String> parseJson(String json) {
         List<String> values = new ArrayList<>();
         try {
-            JsonNode node = new ObjectMapper().readTree(json);
+            JsonNode node = objectMapper.readTree(json);
             extractJsonValues(node, values);
         } catch (Exception e) {
             log.warn("解析JSON失败: {}", e.getMessage());

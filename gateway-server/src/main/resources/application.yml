@@ -31,7 +31,7 @@ spring:
       discovery:
         server-addr: localhost:8848
         namespace: dev
-        group: TRIP_GROUP
+        group: GATEWAY_GROUP
 
 
     gateway:

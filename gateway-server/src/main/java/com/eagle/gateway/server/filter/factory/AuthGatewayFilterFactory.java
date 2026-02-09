@@ -16,6 +16,7 @@ import com.eagle.gateway.server.enums.ServerExchangeKey;
 import com.eagle.gateway.server.exception.ServerException;
 
 import lombok.extern.slf4j.Slf4j;
+import reactor.core.publisher.Mono;
 
 import java.util.Base64;
 import java.util.concurrent.TimeUnit;
@@ -63,66 +64,89 @@ public class AuthGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthG
 	@Override
 	public GatewayFilter apply(Config config) {
 		return (exchange, chain) -> {
-			//放行登陆注册接口
+			// 1. 白名单过滤（逻辑不变）
+			Object isWhitelistUrlFlag = exchange.getAttribute(ServerExchangeKey.is_whitelist_url.name());
+			if (null != isWhitelistUrlFlag && Boolean.parseBoolean(isWhitelistUrlFlag.toString())) {
+				return chain.filter(exchange);
+			}
 
-			try {
-				// 1. 白名单过滤（逻辑不变）
-            	Object isWhitelistUrlFlag = exchange.getAttribute(ServerExchangeKey.is_whitelist_url.name());
-            	if (null != isWhitelistUrlFlag && Boolean.parseBoolean(isWhitelistUrlFlag.toString())) {
-                	return chain.filter(exchange);
-            	}
-				if (exchange.getRequest().getPath().toString().contains("/api/user/login")||exchange.getRequest().getPath().toString().contains("/api/user/register")||exchange.getRequest().getPath().toString().contains("/api/search/suggest")){
-					return chain.filter(exchange);
-				}
-				// 从请求头获取token
-				String token = extractToken(exchange.getRequest());
-				if (StrUtil.isBlank(token)) {
-					throw new ServerException(ServerErrorCode.AUTHENTICATE_FAILED);
-				}
+			String path = exchange.getRequest().getPath().toString();
+			if (path.contains("/api/user/login") || path.contains("/api/user/register")
+					|| path.contains("/api/search/suggest")) {
+				return chain.filter(exchange);
+			}
 
-				// 验证token有效性（可选：解析JWT直接验证，或查询Redis）
-				if (!validateToken(token)) {
-					throw new ServerException(ServerErrorCode.AUTHENTICATE_FAILED);
-				}
-				// 检查token是否过期
-				if (redisCache.getExpire("login:" + token) < 0) {
-					throw new ServerException(ServerErrorCode.TOKEN_EXPIRED);
-				}
-				// 从Redis获取用户信息
-				Object cacheObject = redisCache.getCacheObject("login:" + token);
-				LoginUser loginUser = JSONUtil.toBean(JSONUtil.toJsonStr(cacheObject), LoginUser.class);
-				if (loginUser == null || loginUser.getUser() == null) {
-					throw new ServerException(ServerErrorCode.AUTHENTICATE_FAILED);
-				}
+			// 从请求头获取token
+			String token = extractToken(exchange.getRequest());
+			if (StrUtil.isBlank(token)) {
+				return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
+			}
 
-				// 将用户信息放入请求头传递给下游服务
-				String userId = loginUser.getUser().getId() != null ? String.valueOf(loginUser.getUser().getId()) : "";
-				String userName = loginUser.getUser().getUserName();
-				String userInfo = JSONObject.toJSONString(loginUser);
-				exchange = exchange.mutate()
-						.request(exchange.getRequest().mutate()
+			String redisKey = "login:" + token;
+
+			// 验证token有效性并获取用户信息
+			// 1. redisCache.hasKey: 发起非阻塞Redis查询。
+			// 返回Mono<Boolean>，表示"未来会得到一个布尔值"。
+			return redisCache.hasKey(redisKey)
+					// 2. flatMap: 链式处理。
+					// 当hasKey返回结果后，根据结果决定下一步操作。
+					// 如果结果依赖上一步的输出，必须使用flatMap将多个异步操作串联起来。
+					.flatMap(hasKey -> {
+						if (!hasKey) {
+							// 3. Mono.error: 产生一个错误信号。
+							// 在响应式流中，不推荐直接throw Exception，而是返回一个Error Mono，
+							// 这样可以被下游的onErrorResume捕获。
+							return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
+						}
+						// 继续进行下一个异步操作：获取过期时间
+						return redisCache.getExpire(redisKey);
+					})
+					.flatMap(expire -> {
+						if (expire.isNegative() || expire.isZero()) {
+							return Mono.error(new ServerException(ServerErrorCode.TOKEN_EXPIRED));
+						}
+						// 继续进行下一个异步操作：获取缓存对象
+						return redisCache.getCacheObject(redisKey);
+					})
+					.flatMap(cacheObject -> {
+						LoginUser loginUser = JSONUtil.toBean(JSONUtil.toJsonStr(cacheObject), LoginUser.class);
+						if (loginUser == null || loginUser.getUser() == null) {
+							return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
+						}
+
+						// 将用户信息放入请求头传递给下游服务
+						String userId = loginUser.getUser().getId() != null
+								? String.valueOf(loginUser.getUser().getId())
+								: "";
+						String userName = loginUser.getUser().getUserName();
+						String userInfo = JSONObject.toJSONString(loginUser);
+
+						ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
 								.header("X-User-Id", userId)
 								.header("X-User-Name", userName != null ? userName : "")
 								.header("X-User-Info", Base64.getEncoder().encodeToString(userInfo.getBytes()))
-								.build())
-						.build();
-				//打印请求头中的内容，看看是否存入
-				log.info("X-User-Id: {}", exchange.getRequest().getHeaders().getFirst("X-User-Id"));
-				// 刷新过期时间
-				redisCache.setCacheObject("login:" + token, loginUser, 30, TimeUnit.MINUTES);
+								.build();
 
-				return chain.filter(exchange);
-			} catch (Exception e) {
-				throw new ServerException(ServerErrorCode.AUTHENTICATE_FAILED);
-			}
+						// 打印请求头中的内容，看看是否存入
+						log.info("X-User-Id: {}", userId);
+
+						// 刷新过期时间
+						// 4. .then(...): 忽略上一步(expire)的返回值，只关心它执行完成。
+						// 这里表示：等expire操作完成后，再执行chain.filter放行请求。
+						// 确保了Redis更新和请求放行是有序的，但整体是非阻塞的。
+						return redisCache.expire(redisKey, 30, TimeUnit.MINUTES)
+								.then(chain.filter(exchange.mutate().request(mutatedRequest).build()));
+					})
+					// 5. onErrorResume: 全局异常捕获。
+					// 捕获上述链中任何环节（hasKey, getExpire, getCacheObject）抛出的错误信号。
+					.onErrorResume(e -> {
+						if (e instanceof ServerException) {
+							return Mono.error(e);
+						}
+						log.error("Authentication error", e);
+						return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
+					});
 		};
-	}
-
-	private boolean validateToken(String token) {
-		if (redisCache.hasKey("login:" + token)) {
-			return true;
-		}
-		return false;
 	}
 
 	private String extractToken(ServerHttpRequest request) {

@@ -8,7 +8,7 @@ import jakarta.annotation.PostConstruct;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import com.eagle.gateway.server.util.IdGenUtil;
@@ -26,7 +26,7 @@ public class SessionManager {
 
 	private static int expiredTime;
 
-	private static RedisTemplate<String, String> redisTemplate;
+	private static ReactiveRedisTemplate<String, Object> redisTemplate;
 
 	private static Cache<String, GwSession> appSession;
 
@@ -45,7 +45,8 @@ public class SessionManager {
 	 */
 	public static String login(String appid, String ticket) throws Exception {
 		String token = "";
-		redisTemplate.convertAndSend(SESSION_REDIS_TOPIC, appid + "|" + token);
+		// Fire and forget for reactive in static synchronous method
+		redisTemplate.convertAndSend(SESSION_REDIS_TOPIC, appid + "|" + token).subscribe();
 		GwSession user = new GwSession();
 		user.setAppID("123");
 		user.setJobNO("23232");
@@ -77,7 +78,7 @@ public class SessionManager {
 	}
 
 	@Autowired
-	public void setRedisTemplate(RedisTemplate<String, String> redisTemplate) {
+	public void setRedisTemplate(ReactiveRedisTemplate<String, Object> redisTemplate) {
 		SessionManager.redisTemplate = redisTemplate;
 	}
 
