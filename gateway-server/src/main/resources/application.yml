@@ -2,7 +2,7 @@
 spring:
   data:
     redis:
-      host: localhost
+      host: ${REDIS_HOST:localhost}
       port: 6379
       timeout: 1000
       lettuce:
@@ -24,14 +24,14 @@ spring:
         enabled: true
     nacos:
       config:
-        server-addr: localhost:8848
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
         file-extension: yml
         namespace: dev
         group: GATEWAY_GROUP
       discovery:
-        server-addr: localhost:8848
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
         namespace: dev
-        group: GATEWAY_GROUP
+        group: TOTAL_GROUP
 
 
     gateway:
@@ -50,10 +50,15 @@ spring:
 #        - ReplayAttackGatewayFilterFactory
 #        - SignatureValidateGatewayFilterFactory
       routes:
+        - id: stick-user-service
+          uri: lb://stick-user-service
+          predicates:
+              - Path=/api/user/**
+          filters: []
         - id: GaoDeMCPTest
           uri: lb://GaoDeMCPTest
           predicates:
-            - Path=/api/search/**,/api/trip/**
+            - Path=/api/search/**,/api/trip/**,/api/image/**
           # 移除局部的SqlInspect配置，避免重复执行
           filters: []
       discovery:
@@ -64,6 +69,10 @@ server:
   port: 9000
 
 app:
+  redis:
+    lettuce:
+      io-threads: ${REDIS_IO_THREADS:0}
+      computation-threads: ${REDIS_COMPUTATION_THREADS:0}
   sql-inject:
     regex: >
       (\b(select|insert|update|delete|drop|truncate|alter|exec|union|create|grant|

@@ -72,7 +72,7 @@ public class AuthGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthG
 
 			String path = exchange.getRequest().getPath().toString();
 			if (path.contains("/api/user/login") || path.contains("/api/user/register")
-					|| path.contains("/api/search/suggest")) {
+					|| path.contains("/api/search/suggest") || path.contains("/api/image")) {
 				return chain.filter(exchange);
 			}
 
@@ -96,21 +96,23 @@ public class AuthGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthG
 							// 3. Mono.error: 产生一个错误信号。
 							// 在响应式流中，不推荐直接throw Exception，而是返回一个Error Mono，
 							// 这样可以被下游的onErrorResume捕获。
+							log.error("Token is invalid");
 							return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
 						}
 						// 继续进行下一个异步操作：获取过期时间
 						return redisCache.getExpire(redisKey);
 					})
 					.flatMap(expire -> {
-						if (expire.isNegative() || expire.isZero()) {
-							return Mono.error(new ServerException(ServerErrorCode.TOKEN_EXPIRED));
-						}
 						// 继续进行下一个异步操作：获取缓存对象
 						return redisCache.getCacheObject(redisKey);
 					})
 					.flatMap(cacheObject -> {
-						LoginUser loginUser = JSONUtil.toBean(JSONUtil.toJsonStr(cacheObject), LoginUser.class);
+						String loginUserJson = cacheObject instanceof String
+								? (String) cacheObject
+								: JSONUtil.toJsonStr(cacheObject);
+						LoginUser loginUser = JSONUtil.toBean(loginUserJson, LoginUser.class);
 						if (loginUser == null || loginUser.getUser() == null) {
+							log.error("User is invalid");
 							return Mono.error(new ServerException(ServerErrorCode.AUTHENTICATE_FAILED));
 						}
 
