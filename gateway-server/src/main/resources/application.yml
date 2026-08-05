@@ -61,6 +61,11 @@ spring:
             - Path=/api/search/**,/api/trip/**,/api/image/**
           # 移除局部的SqlInspect配置，避免重复执行
           filters: []
+        - id: agent-service
+          uri: lb://agent-service
+          predicates:
+            - Path=/api/v1/agent/**
+          filters: []
       discovery:
         locator:
           enabled: true

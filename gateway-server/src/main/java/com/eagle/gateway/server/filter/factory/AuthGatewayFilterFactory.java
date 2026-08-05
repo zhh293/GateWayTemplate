@@ -72,7 +72,11 @@ public class AuthGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthG
 
 			String path = exchange.getRequest().getPath().toString();
 			if (path.contains("/api/user/login") || path.contains("/api/user/register")
-					|| path.contains("/api/search/suggest") || path.contains("/api/image")) {
+					|| path.contains("/api/search/suggest") || path.contains("/api/image")
+					|| path.contains("/api/v1/agent/health")
+					|| path.contains("/api/v1/agent/ai-search")
+					|| path.contains("/api/v1/agent/comment-callback")
+					|| path.contains("/api/v1/agent/run")) {
 				return chain.filter(exchange);
 			}
 
